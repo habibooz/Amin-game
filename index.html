@@ -1,0 +1,431 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Amin — Dot Game</title>
+<link href="https://fonts.googleapis.com/css2?family=Playfair+Display:wght@700&family=Space+Mono&display=swap" rel="stylesheet">
+<style>
+  *, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
+
+  :root {
+    --bg: #0a0a0f;
+    --surface: #13131a;
+    --accent: #f0c040;
+    --dot: #e06060;
+    --dot-hover: #ff8888;
+    --text: #e8e8e8;
+    --dim: #555;
+  }
+
+  body {
+    background: var(--bg);
+    color: var(--text);
+    font-family: 'Space Mono', monospace;
+    height: 100vh;
+    overflow: hidden;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    user-select: none;
+  }
+
+  /* Grain overlay */
+  body::before {
+    content: '';
+    position: fixed;
+    inset: 0;
+    background-image: url("data:image/svg+xml,%3Csvg viewBox='0 0 200 200' xmlns='http://www.w3.org/2000/svg'%3E%3Cfilter id='n'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='0.9' numOctaves='4' stitchTiles='stitch'/%3E%3C/filter%3E%3Crect width='100%25' height='100%25' filter='url(%23n)' opacity='0.08'/%3E%3C/svg%3E");
+    pointer-events: none;
+    z-index: 999;
+    opacity: 0.4;
+  }
+
+  #ui {
+    position: fixed;
+    top: 24px;
+    left: 0; right: 0;
+    display: flex;
+    justify-content: center;
+    gap: 48px;
+    z-index: 10;
+    font-size: 13px;
+    letter-spacing: 0.12em;
+    text-transform: uppercase;
+    color: var(--dim);
+  }
+
+  #ui span { display: flex; flex-direction: column; align-items: center; gap: 4px; }
+  #ui .val {
+    font-size: 28px;
+    font-family: 'Playfair Display', serif;
+    color: var(--text);
+    transition: color 0.3s;
+  }
+  #timer-val.danger { color: var(--dot) !important; animation: pulse 0.5s infinite alternate; }
+  @keyframes pulse { from { opacity: 1; } to { opacity: 0.4; } }
+
+  #arena {
+    position: relative;
+    width: 100vw;
+    height: 100vh;
+  }
+
+  /* The big AMIN text */
+  #amin-text {
+    position: absolute;
+    top: 50%;
+    left: 50%;
+    transform: translate(-50%, -50%);
+    font-family: 'Playfair Display', serif;
+    font-size: clamp(80px, 18vw, 200px);
+    font-weight: 700;
+    color: #1e1e2a;
+    letter-spacing: 0.04em;
+    pointer-events: none;
+    white-space: nowrap;
+    text-shadow: 0 2px 40px rgba(0,0,0,0.8);
+  }
+
+  /* "i" dot target zone */
+  #i-target {
+    position: absolute;
+    border-radius: 50%;
+    border: 2px dashed var(--accent);
+    pointer-events: none;
+    transition: background 0.2s, box-shadow 0.2s;
+    z-index: 5;
+  }
+  #i-target.lit {
+    background: rgba(240,192,64,0.15);
+    box-shadow: 0 0 24px rgba(240,192,64,0.4);
+  }
+
+  /* Dots */
+  .dot {
+    position: absolute;
+    width: 22px;
+    height: 22px;
+    border-radius: 50%;
+    background: var(--dot);
+    cursor: grab;
+    z-index: 20;
+    transition: transform 0.15s, box-shadow 0.15s, background 0.15s;
+    box-shadow: 0 2px 8px rgba(224,96,96,0.5);
+  }
+  .dot:hover { transform: scale(1.3); background: var(--dot-hover); box-shadow: 0 4px 16px rgba(255,136,136,0.7); }
+  .dot.dragging { cursor: grabbing; transform: scale(1.5); z-index: 100; box-shadow: 0 8px 32px rgba(255,136,136,0.9); }
+  .dot.scored {
+    background: var(--accent);
+    box-shadow: 0 0 24px rgba(240,192,64,0.9);
+    animation: score-pop 0.5s forwards;
+    pointer-events: none;
+  }
+  @keyframes score-pop {
+    0%   { transform: scale(1.8); opacity: 1; }
+    100% { transform: scale(0); opacity: 0; }
+  }
+
+  /* Overlay screens */
+  .screen {
+    position: fixed;
+    inset: 0;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    background: rgba(10,10,15,0.92);
+    z-index: 200;
+    gap: 20px;
+    backdrop-filter: blur(4px);
+  }
+  .screen h1 {
+    font-family: 'Playfair Display', serif;
+    font-size: clamp(48px, 10vw, 100px);
+    color: var(--accent);
+    letter-spacing: 0.06em;
+  }
+  .screen p { color: var(--dim); font-size: 14px; line-height: 1.8; text-align: center; max-width: 340px; }
+  .screen .big-score {
+    font-family: 'Playfair Display', serif;
+    font-size: 72px;
+    color: var(--text);
+  }
+  .screen .label { font-size: 11px; letter-spacing: 0.15em; text-transform: uppercase; color: var(--dim); }
+
+  button {
+    margin-top: 12px;
+    padding: 14px 40px;
+    background: none;
+    border: 1px solid var(--accent);
+    color: var(--accent);
+    font-family: 'Space Mono', monospace;
+    font-size: 13px;
+    letter-spacing: 0.12em;
+    text-transform: uppercase;
+    cursor: pointer;
+    transition: background 0.2s, color 0.2s;
+  }
+  button:hover { background: var(--accent); color: var(--bg); }
+
+  #hidden { display: none; }
+</style>
+</head>
+<body>
+
+<!-- Start Screen -->
+<div class="screen" id="start-screen">
+  <h1>Amin</h1>
+  <p>Dots will appear around the name.<br>Drag them onto the <strong style="color:var(--accent)">dot of the "i"</strong> before time runs out!</p>
+  <button id="start-btn">Start Game</button>
+</div>
+
+<!-- End Screen -->
+<div class="screen" id="end-screen" style="display:none">
+  <span class="label">Time's up!</span>
+  <div class="big-score" id="final-score">0</div>
+  <span class="label">dots scored</span>
+  <button id="restart-btn">Play Again</button>
+</div>
+
+<!-- HUD -->
+<div id="ui">
+  <span><div class="val" id="timer-val">60</div>seconds</span>
+  <span><div class="val" id="score-val">0</div>scored</span>
+</div>
+
+<!-- Game Area -->
+<div id="arena">
+  <div id="amin-text">Amin</div>
+  <div id="i-target"></div>
+</div>
+
+<canvas id="hidden"></canvas>
+
+<script>
+  const arena = document.getElementById('arena');
+  const aminEl = document.getElementById('amin-text');
+  const iTarget = document.getElementById('i-target');
+  const timerEl = document.getElementById('timer-val');
+  const scoreEl = document.getElementById('score-val');
+  const startScreen = document.getElementById('start-screen');
+  const endScreen = document.getElementById('end-screen');
+  const finalScoreEl = document.getElementById('final-score');
+
+  let timeLeft = 60;
+  let score = 0;
+  let interval = null;
+  let spawnInterval = null;
+  let gameRunning = false;
+  let dotIdCounter = 0;
+
+  // Track drag state
+  let dragging = null;
+  let dragOffsetX = 0, dragOffsetY = 0;
+
+  // Find the dot of the "i" in "Amin" using a hidden canvas
+  function findIDotPosition() {
+    const rect = aminEl.getBoundingClientRect();
+    // The "i" is the 3rd character (0-indexed: A=0, m=1, i=2, n=3)
+    // We'll use a Range to find the character position
+    const text = aminEl.firstChild;
+    const range = document.createRange();
+
+    // Place range around the "i" character (index 2)
+    range.setStart(text, 2);
+    range.setEnd(text, 3);
+    const charRect = range.getBoundingClientRect();
+
+    // The dot of the "i" sits above the character body
+    const dotRadius = charRect.height * 0.13;
+    const dotX = charRect.left + charRect.width / 2;
+    const dotY = charRect.top + dotRadius * 1.2;
+
+    return { x: dotX, y: dotY, r: Math.max(dotRadius, 14) };
+  }
+
+  function positionTarget() {
+    const { x, y, r } = findIDotPosition();
+    const size = r * 3.5;
+    iTarget.style.width = size + 'px';
+    iTarget.style.height = size + 'px';
+    iTarget.style.left = (x - size / 2) + 'px';
+    iTarget.style.top = (y - size / 2) + 'px';
+    iTarget._cx = x;
+    iTarget._cy = y;
+    iTarget._r = size / 2;
+  }
+
+  function spawnDot() {
+    if (!gameRunning) return;
+    const dot = document.createElement('div');
+    dot.className = 'dot';
+    dot.id = 'dot-' + dotIdCounter++;
+
+    // Random position around the arena, avoiding center 300px
+    let x, y;
+    const margin = 40;
+    const cx = window.innerWidth / 2;
+    const cy = window.innerHeight / 2;
+    do {
+      x = margin + Math.random() * (window.innerWidth - margin * 2);
+      y = margin + Math.random() * (window.innerHeight - margin * 2);
+    } while (Math.hypot(x - cx, y - cy) < 220);
+
+    dot.style.left = (x - 11) + 'px';
+    dot.style.top = (y - 11) + 'px';
+
+    dot.addEventListener('mousedown', startDrag);
+    dot.addEventListener('touchstart', startDragTouch, { passive: false });
+
+    arena.appendChild(dot);
+
+    // Auto-remove after 8 seconds if not grabbed
+    dot._timeout = setTimeout(() => {
+      if (dot.parentNode && !dot.classList.contains('dragging')) {
+        dot.remove();
+      }
+    }, 8000);
+  }
+
+  function startDrag(e) {
+    if (!gameRunning) return;
+    e.preventDefault();
+    const dot = e.currentTarget;
+    dragging = dot;
+    dot.classList.add('dragging');
+    clearTimeout(dot._timeout);
+    const rect = dot.getBoundingClientRect();
+    dragOffsetX = e.clientX - rect.left - 11;
+    dragOffsetY = e.clientY - rect.top - 11;
+  }
+
+  function startDragTouch(e) {
+    if (!gameRunning) return;
+    e.preventDefault();
+    const dot = e.currentTarget;
+    dragging = dot;
+    dot.classList.add('dragging');
+    clearTimeout(dot._timeout);
+    const touch = e.touches[0];
+    const rect = dot.getBoundingClientRect();
+    dragOffsetX = touch.clientX - rect.left - 11;
+    dragOffsetY = touch.clientY - rect.top - 11;
+  }
+
+  document.addEventListener('mousemove', (e) => {
+    if (!dragging) return;
+    const x = e.clientX - dragOffsetX - 11;
+    const y = e.clientY - dragOffsetY - 11;
+    dragging.style.left = x + 'px';
+    dragging.style.top = y + 'px';
+    checkOverTarget(e.clientX, e.clientY);
+  });
+
+  document.addEventListener('touchmove', (e) => {
+    if (!dragging) return;
+    e.preventDefault();
+    const touch = e.touches[0];
+    const x = touch.clientX - dragOffsetX - 11;
+    const y = touch.clientY - dragOffsetY - 11;
+    dragging.style.left = x + 'px';
+    dragging.style.top = y + 'px';
+    checkOverTarget(touch.clientX, touch.clientY);
+  }, { passive: false });
+
+  function checkOverTarget(cx, cy) {
+    const tx = iTarget._cx, ty = iTarget._cy, tr = iTarget._r;
+    if (Math.hypot(cx - tx, cy - ty) < tr) {
+      iTarget.classList.add('lit');
+    } else {
+      iTarget.classList.remove('lit');
+    }
+  }
+
+  document.addEventListener('mouseup', (e) => dropDot(e.clientX, e.clientY));
+  document.addEventListener('touchend', (e) => {
+    if (e.changedTouches.length > 0) {
+      dropDot(e.changedTouches[0].clientX, e.changedTouches[0].clientY);
+    }
+  });
+
+  function dropDot(cx, cy) {
+    if (!dragging) return;
+    const dot = dragging;
+    dragging = null;
+    dot.classList.remove('dragging');
+    iTarget.classList.remove('lit');
+
+    const tx = iTarget._cx, ty = iTarget._cy, tr = iTarget._r;
+    if (Math.hypot(cx - tx, cy - ty) < tr) {
+      // Scored!
+      score++;
+      scoreEl.textContent = score;
+      dot.classList.add('scored');
+      dot.style.left = (tx - 11) + 'px';
+      dot.style.top = (ty - 11) + 'px';
+      setTimeout(() => dot.remove(), 500);
+
+      // Flash target
+      iTarget.style.borderColor = 'var(--accent)';
+      iTarget.style.background = 'rgba(240,192,64,0.3)';
+      setTimeout(() => {
+        iTarget.style.background = '';
+        iTarget.style.borderColor = '';
+      }, 300);
+    } else {
+      // Drop in place, start auto-remove countdown (shorter)
+      dot._timeout = setTimeout(() => {
+        if (dot.parentNode) dot.remove();
+      }, 4000);
+    }
+  }
+
+  function startGame() {
+    timeLeft = 60;
+    score = 0;
+    timerEl.textContent = '60';
+    timerEl.classList.remove('danger');
+    scoreEl.textContent = '0';
+    gameRunning = true;
+
+    // Remove any leftover dots
+    document.querySelectorAll('.dot').forEach(d => d.remove());
+
+    startScreen.style.display = 'none';
+    endScreen.style.display = 'none';
+
+    positionTarget();
+
+    // Spawn dots
+    spawnDot(); spawnDot(); spawnDot(); // initial batch
+    spawnInterval = setInterval(spawnDot, 1200);
+
+    // Timer
+    interval = setInterval(() => {
+      timeLeft--;
+      timerEl.textContent = timeLeft;
+      if (timeLeft <= 10) timerEl.classList.add('danger');
+      if (timeLeft <= 0) endGame();
+    }, 1000);
+  }
+
+  function endGame() {
+    gameRunning = false;
+    clearInterval(interval);
+    clearInterval(spawnInterval);
+    document.querySelectorAll('.dot').forEach(d => {
+      clearTimeout(d._timeout);
+      d.remove();
+    });
+    finalScoreEl.textContent = score;
+    endScreen.style.display = 'flex';
+  }
+
+  document.getElementById('start-btn').addEventListener('click', startGame);
+  document.getElementById('restart-btn').addEventListener('click', startGame);
+  window.addEventListener('resize', positionTarget);
+</script>
+</body>
+</html>
